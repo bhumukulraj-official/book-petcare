@@ -1,6 +1,6 @@
 # PetCare Connect - Vet Appointment & Records
 
-- Provisional development budget: **₹16,000** (single-business MVP); within the owner's ₹2,000–₹50,000 range. Tax treatment is unconfirmed.
+- Provisional development budget: **₹29,500** (bounded pilot MVP); within the ₹25,000–₹35,000 project range. Tax treatment is unconfirmed.
 - Intended buyer: Pet Clinic Chain. This describes a target persona, not a verified customer.
 - Original concept: Book vet, pet health timeline, vaccination reminders.
 - This pack narrows the original promise to an affordable pilot. Original stack suggestions are not mandatory architecture decisions.

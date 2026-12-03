@@ -1,6 +1,6 @@
 # Product requirements — PetCare Connect
 
-Status: approved for build. Budget envelope: ₹16,000.
+Status: approved for build. Budget envelope: ₹29,500.
 
 ## Business problem
 Pet owners lose paper records. The original business claims are supplied assumptions, not independently validated market statistics.

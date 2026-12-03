@@ -23,8 +23,8 @@ Book vet, pet health timeline, vaccination reminders.
 - **F4:** Send opt-in due-date reminders.
 
 ## Budget the request would carry
-- Proposed: ₹16,000
-- Same amount in paise for `POST /requests`: 1600000
+- Proposed: ₹29,500
+- Same amount in paise for `POST /requests`: 2950000
 - Currency: INR
 - Flexible: no, until a client negotiates
 - Deadline: not set
