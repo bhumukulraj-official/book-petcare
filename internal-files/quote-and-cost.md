@@ -28,8 +28,14 @@ Quote line items on the studio API use rupees.
 Clinic chain tenancy, pharmacy stock, telemedicine, automatic treatment recommendations. Also excluded: native mobile apps, enterprise multi-tenancy unless explicitly scoped, data migration, 24/7 support, custom hardware, penetration-test certification and full legal/tax compliance certification.
 
 ## Still open before a quote is sent
-- Tax inclusive or exclusive
-- Revisions included
-- Whether a contract signature is required
-- Quote valid-until date
-- Warranty, support, cancellation and IP terms
+
+| Item | Owner | Status | Due gate / build impact |
+|---|---|---|---|
+| PC-01 vet/reception/owner permissions and provisioning | Client clinic owner | Open — blocker | M1; blocks access |
+| PC-02 vet slots/capacity/booking/cancel/no-show/time zone | Client clinic owner | Open — blocker | M1; blocks appointments |
+| PC-03 owner/pet duplicate/required fields/retention | Client clinic owner | Open — blocker | M1; blocks roster |
+| PC-04 clinical-edit rights/edit window/addendum/owner visibility | Client lead vet | Open — blocker | M1; blocks clinical timeline |
+| PC-05 vaccination types/due rules/reminder lead/approval/schedule | Client lead vet | Open — blocker | M1; blocks reminders |
+| PC-06 reminder channel/provider/template/consent/sender | Client owner + provider | Open — blocker | M1; blocks reminders |
+| PC-07 pet/appointment/vaccination fixtures, acceptance signatory and retention | Client owner | Open — blocker | M2/M3; blocks acceptance |
+| PC-08 tax inclusive/exclusive, revisions, contract signature, quote validity, warranty, support, cancellation and IP | Studio lead + Client owner | Open — commercial gate | Blocks quote/contract |

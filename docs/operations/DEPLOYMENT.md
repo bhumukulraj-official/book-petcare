@@ -1,37 +1,52 @@
-# Deployment, integrations and operations — PetCare Connect
+# Deployment, integrations and operations — PetCare-Connect
 
-Status: approved instructions, not a record of an existing deployment. Runtime: Next.js full-stack application with server-side domain modules. Repository, build commands, provider account IDs and production URLs will be filled from the actual implementation; none are fabricated.
+Status: **proposed runbook, not a record of an existing deployment**. No source repository, host, reminder provider, database or production URL exists yet. Runtime: one Next.js full-stack application with a bounded reminder worker and PostgreSQL. Exact commands and variable names below are proposed and must be pinned to the implementation at M1.
 
 ## Client-owned prerequisites
-Confirm domain/hosting owner, least-privileged database/storage accounts, budget cap, billing owner, integration permissions, test contact/data and one escalation contact. Suggested services in the idea list: `Next.js, Node.js, PostgreSQL, WhatsApp Notif`. These are not evidence that credentials, credits or production access already exist.
+
+- One Node.js-supported host/managed Next.js environment with HTTPS, one PostgreSQL database and private reminder/log storage if used.
+- One approved reminder channel/provider with sender/template and sandbox/live access (PC-06). Client clinic owner/lead vet supplies vet/reception/owner permissions (PC-01), slots/capacity/booking/cancel/reschedule/no-show/time zone (PC-02), owner/pet duplicate/required/retention rules (PC-03), clinical-edit rights/edit window/addendum/version/owner visibility (PC-04), vaccination types/due rules/reminder lead/approval/schedule (PC-05), reminder template/consent/opt-out (PC-06), representative fixtures and acceptance signatory.
+- The client pays reminder-provider, hosting and message fees directly. No AI diagnosis, telemedicine, pharmacy or chain-tenancy account is required.
 
 ## Provider-specific readiness
-- No AI diagnosis.
-- Only authorized clinic staff edit clinical records.
-- Reminder rules require vet approval.
 
-Use provider sandboxes until account review is complete. Write down approved scopes, callback/webhook URL, secret rotation procedure, rate/usage limits, account recovery owner and recurring fee in the actual handover. A provider failure must not be converted into fake successful output. If unsupported, agree a manual/import fallback and revised scope.
+Close PC-01 to PC-06 before activation. Verify `../architecture/INTEGRATION_CONTRACT.md` in sandbox/test mode: approved sender/template/consent, delivery status and failure retry. Test transactional vet scheduling and clinical version/addendum behavior. A reminder failure must remain visible, and no clinical/vaccination success may be fabricated.
 
 ## Environment separation
-Separate development, staging and production credentials and databases. Minimum configuration categories (exact variable names are implementation-defined): app origin, database connection, auth/session secret if web app, private object storage where used, provider credentials/webhook secret, job schedule and usage cap. Never commit real secrets, customer files or live tokens. Provide a redacted .env.example in the eventual source handover.
 
-## Deployment sequence
-1. Pin supported dependencies/lockfile and test on the selected runtime. Use the simplest hosting arrangement that supports the actual worker duration, cron, WebSockets and storage needs; serverless is not automatically suitable for long AI/voice/backup jobs.
-2. Provision scoped database/storage, restrict network access, configure HTTPS/domain and secret management. Back up before migrations; run forward-compatible migrations using a controlled account.
-3. Deploy staging, run F1–F4 smoke and failure tests, and verify provider sandbox callbacks. Confirm raw-body handling for signed callbacks when required.
-4. Configure job scheduling/retries, alert recipient, retention and spending limits. Client explicitly approves third-party charges before activation.
-5. Deploy production only after approval. Run authorized smoke check and capture version, migration and result. Keep a previous working release for rollback; schema rollback may require a forward fix or restore, not a blind downgrade.
+Use separate synthetic development, staging and production clinics, databases, reminder senders and export prefixes. Proposed configuration names (final names are implementation-defined and must appear in a redacted `.env.example`):
 
-## Backups and recovery
-Daily encrypted DB/configuration backup for persistent data; private object retention/versioning where files are used. Confirm retention and restore ownership before launch; proposed baseline is seven daily copies, not an agreed SLA. Restore at least one isolated sample before acceptance and after material schema changes. Recovery targets and acceptable data loss require client agreement. Never test restore over production first.
+- `APP_ORIGIN`, `DATABASE_URL`, `SESSION_SECRET` — application origin, PostgreSQL and vet/reception/owner sessions.
+- `CLINIC_TIME_ZONE`, `VET_SLOT_RULES`, `BOOKING_CANCEL_RULE`, `NO_SHOW_RULE` — scheduling behavior.
+- `OWNER_PET_DUPLICATE_RULE`, `PET_REQUIRED_FIELDS`, `RECORD_RETENTION_DAYS` — roster/retention.
+- `CLINICAL_EDIT_WINDOW`, `CLINICAL_ADDENDUM_RULE`, `OWNER_VISIBILITY_RULE` — clinical version/access.
+- `VACCINATION_DUE_RULES`, `REMINDER_LEAD_TIMES`, `REMINDER_APPROVAL_REQUIRED=true`, `REMINDER_SCHEDULE` — due/reminder behavior.
+- `REMINDER_PROVIDER`, `REMINDER_API_BASE_URL`, `REMINDER_API_KEY`, `REMINDER_SENDER`, `REMINDER_TEMPLATE_ID`, `REMINDER_WEBHOOK_SECRET`, `REMINDER_MAX_ATTEMPTS` — approved reminder path.
+- `BACKUP_RETENTION_DAYS`, `LOG_LEVEL` — recovery baseline and sanitized logging.
+
+Never commit owner/pet clinical data, reminder tokens, credentials or session secrets. Use synthetic pets/owners until production consent/retention is approved.
+
+## Proposed commands and deployment sequence
+
+1. Pin Node.js and dependencies in the lockfile. Install with `npm ci`, run checks with `npm test` and build with `npm run build`.
+2. Provision PostgreSQL. Back up before migration, then apply the controlled migration (proposed `npx prisma migrate deploy`). Restrict network and database access.
+3. Deploy staging with `npm run start` behind HTTPS and start the proposed reminder worker with `npm run worker`. Configure the reminder sandbox webhook with signature verification where supported. Run F1–F4 smoke and failure cases: duplicate owner/pet, slot conflict/cancel/no-show, unauthorized clinical edit and missing consent/failed reminder.
+4. Verify owner/pet roster, transactional vet slots, visit/vaccination timeline/version/addendum, due evaluation/approval and provider reminder status. Replay reminder jobs and confirm no duplicate message; confirm owners see only their own pets and approved clinical fields.
+5. Deploy production only after client approval. Record version, migration, scheduling/clinical/reminder versions and smoke result. Keep the previous release for rollback; schema rollback may require a forward fix or restore.
+
+## Backups, retention and recovery ownership
+
+The client clinic owner/technical contact owns database backups, reminder account recovery and owner/pet/clinical retention. Proposed baseline until PC-07 closes: daily encrypted PostgreSQL backups with seven daily copies, stored separately from production credentials. Restore at least one isolated sample before M3 and after material schema changes. Owner/pet/appointment/vaccination/reminder retention and deletion require written agreement. Recovery point/time and acceptable data loss are not sold as an SLA.
 
 ## Monitoring and cost control
-Observe application failures, failed/old jobs, provider error/rate-limit count, latency, storage growth and service usage/spend; alert through one client-approved channel without personal payloads or secrets. Worker tools report last successful run. Set bounded retries with exponential backoff and stop after repeated permanent failures for operator review. Pause expensive features at the approved budget cap.
+
+Observe scheduling conflicts, clinical edit/version errors, reminder failures/old jobs, due-rule errors, database health and backup age. Alert through one client-approved channel without owner/pet clinical payloads or secrets. Track reminder/hosting usage against the approved cap and pause sends on repeated permanent failure or budget exhaustion.
 
 ## Minimal incident runbook
-- Provider outage/expired token: pause external writes, preserve queued work, notify owner, rotate/re-authorize and replay idempotently after recovery.
-- Incorrect generated/calculated output: disable publication, retain version/audit evidence, obtain human correction and identify affected records.
-- Data exposure: revoke affected access/keys, stop public shares, preserve sanitized evidence and notify the responsible client contact; follow client-approved legal response process.
-- Bad deploy/data issue: stop jobs, compare version/migration, roll application back only if schema-compatible; otherwise forward fix or isolated restore with approval.
 
-Support contact, production URLs, actual commands, health path, observability destination and recovery test results are required at handover and currently **not supplied**.
+- **Reminder provider outage/expired credential:** pause sends, preserve queued reminders, rotate/re-authorize and replay idempotently; verify no duplicate messages.
+- **Incorrect clinical/vaccination record:** pause affected edits/reminders, preserve version/addendum evidence, obtain lead-vet correction and identify affected pets/owners; never silently overwrite clinical history.
+- **Owner/pet data exposure:** revoke affected sessions/provider tokens, stop public sharing, preserve sanitized evidence and notify the clinic owner under the approved response process.
+- **Bad deploy/migration:** stop worker/writes, compare version/migration, roll back only if schema-compatible; otherwise forward-fix or restore with approval.
+
+Support contact, production URL, actual commands, health path, observability destination and recovery test results are required at handover and currently **not supplied**.

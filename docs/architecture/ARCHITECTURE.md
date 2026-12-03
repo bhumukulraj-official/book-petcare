@@ -1,41 +1,53 @@
 # Architecture — PetCare Connect
 
-Status: approved minimal design. No source code, migrations or runtime behavior is claimed to exist.
+Status: proposed minimal design for the ₹29,500 bounded pilot. No source code, migrations or runtime behavior is claimed to exist. Decision records are in `adr/`.
 
 ## Deployment shape and modules
-**Next.js full-stack application with server-side domain modules.** Prefer one deployable business backend to keep the ₹29,500 envelope realistic. The list originally suggests: `Next.js, Node.js, PostgreSQL, WhatsApp Notif`. Select maintained supported versions during implementation; do not freeze Next.js 14 or particular AI model names merely because the idea list mentions them.
 
-Modules: identity/configuration → pet, appointment, vaccine → provider adapters → audit/error handling. UI requests pass through server-side validation and domain permissions before database writes or provider calls. For a worker-only tool, configuration uses an operator-only file/environment, not unnecessary registration screens.
+**One Next.js full-stack application with a bounded reminder worker.** Modules: clinic identity/roles → owner/pet roster → transactional vet scheduling → vet visit/vaccination timeline/versioning → due evaluation/approval/provider send → owner read-only timeline → audit. Every mutation passes server-side validation and clinic/owner/pet scope authorization. No AI diagnosis, telemedicine, pharmacy or chain-tenancy module exists.
 
-Data flow: authorized input → validation/limits → persist minimal record → apply domain logic → human review where required → authorized external action/export → persisted outcome. Slow external operations use a bounded job table/worker where necessary. Start with cron or Postgres-backed job records; add Redis/BullMQ only if workflow concurrency/retry demands justify the extra service (the workflow-builder idea may warrant it after measurement).
+Data flow: owner/pet → appointment slot transaction → vet clinical entry/vaccination due date → due evaluation → approved reminder queue → provider send/status. Clinical edits are versioned/addended. Provider failure leaves retryable state and never false success or clinical changes.
 
-## Conceptual data model
-- `Pet(ownerId,species,dob)`
-- `Appointment(petId,vetId,startsAt,status)`
-- `Visit(petId,notes)`
-- `Vaccination(petId,type,dueAt)`
-- Add stable IDs, created/updated timestamps and owner/business scope to persisted entities; keep personal fields only when required.
-- Job/Event when asynchronous: id, sourceEventId (unique per provider), entityId, state, attempts, nextAttemptAt and sanitized lastError. Replaying the same event must not duplicate an external effect.
-- AuditEntry: actor, action, resource, timestamp, outcome; redact tokens and sensitive bodies.
+## Conceptual data model and access
 
-Storage proposal: **PostgreSQL for business records and job/event state**. Objects are private by default and referenced by key; downloads require authorized expiring links. DB foreign keys and indexes are to be implemented after entity/volume approval, not presumed present. Enforce relationship ownership and unique provider IDs. Store financial values as integer paise with currency; choose exact decimal arithmetic for rates/quantities, and define rounding before invoice/royalty/calorie-independent calculations.
+- `Owner(id,businessId,name,contactRef,consentStatus)` — Reception read/write; Vet read; Owner read/update own contact/consent; Worker read eligible.
+- `Pet(id,businessId,ownerId,name,species,breed,sex,birthDateOrNote,status)` — Reception read/write; Vet read; Owner read own; Worker read.
+- `Appointment(id,businessId,petId,vetId,startsAt,endsAt,status,reason,version,cancelledReason)` — Reception read/write; Vet read/update assigned; Owner read own/request-cancel under PC-02; Worker read.
+- `Visit(id,petId,vetId,visitDate,summary,version,status)` — Vet read/write under PC-04; Reception read limited if granted; Owner read published own; Worker read.
+- `Vaccination(id,petId,visitId,type,administeredAt,nextDueAt,status,version)` — Vet read/write; Reception read due list; Owner read own; Worker read eligibility.
+- `ReminderRule(id,businessId,vaccinationType,leadTime,schedule,templateVersion,approvedBy,status)` — Vet read/write/approve; Reception read; Worker read.
+- `Reminder(id,vaccinationId,ruleId,idempotencyKey,status,providerReference,sanitizedError,approvedBy,nextAttemptAt)` — Reception read/queue/retry; Vet read; Worker create/update; Owner receives own message only.
+- `ProviderEvent(id,businessId,providerEventId,payloadHash,processedAt)` — Worker create; unique provider event ID.
+- `AuditEntry(actor,action,resource,timestamp,outcome)` — Clinic admin/Vet read within scope; service append. Redact contacts/clinical/provider data.
+
+All entities carry stable IDs, business scope and created/updated timestamps. Appointment slots have transaction/version guards. Clinical records are versioned/addended. Unique reminder idempotency key and provider event ID. Exact constraints/retention are implemented after PC-01 to PC-07 close.
 
 ## State flow and invariants
-`requested → confirmed → visited_or_cancelled;due → reminded → recorded`
 
-Reject actions that do not apply to the current state; use a version/transaction guard on competing mutations. A failed provider action preserves retryable state and visible failure evidence. Finished/approved financial or contractual outputs are versioned rather than silently overwritten. No public publication or irreversible write is triggered merely by displaying a preview.
+Appointment: `requested/booked → completed_or_cancelled_or_no_show`; vaccination: `recorded → due → reminded`
+
+- Booking creates `requested/booked` after a transactional slot/capacity check; cancellation moves to `cancelled` with actor/reason; completion/no-show is recorded by authorized staff.
+- Rescheduling is cancel + new booking under PC-02 and preserves both records; a cancelled slot becomes available only after commit.
+- Vet creates vaccination with next-due date: `recorded`; approved due window moves `recorded → due`; approved/sent reminder moves `due → reminded` with reminder state separate from clinical state.
+- Clinical edits after the approved window use an addendum/new version under PC-04; prior entries remain auditable and are not silently overwritten.
+- Reminder eligibility uses the approved time zone and vet rule. Duplicate due evaluation/send requests are idempotent and cannot create duplicate reminders.
+- Provider delivery status updates the reminder only; it never changes vaccination or appointment state.
+
+Reject invalid transitions and stale versions. A failed booking/save/send leaves the prior state unchanged and visible for retry.
 
 ## Security and privacy model
-- Default single-business scope. Every resource query checks ownership/membership; role checking alone is insufficient. Explicitly public pages expose only publishable fields.
-- Operator authentication: use one maintained auth mechanism with secure sessions/CSRF protection as applicable. If worker-only, restrict OS/service account and configuration access instead. No phone OTP requirement without a real user need.
-- Store secrets on the server/environment; encrypt long-lived provider tokens and rotate on handover. HTTPS; never ship a service key to browser JavaScript.
-- Validate file type/size and identifiers; sanitize rendered rich text; parameterize DB access; rate-limit public entry points; avoid private-network URL fetching and revalidate redirects/DNS for any URL ingestion.
-- Validate provider webhook signature over the required raw payload; reject stale/replayed events when supported; persist before acknowledging when reliable processing requires it.
-- Use test data before production. Agree retention/deletion, access logs, backup retention and third-party processing consent with the client. Do not put original client screenshots/data in public portfolios.
+
+- Single-clinic scope. Every owner, pet, appointment, clinical and reminder query checks clinic/role/owner scope; anonymous access is denied.
+- Use one maintained auth mechanism with secure sessions. Reception manages roster/appointments; vets own clinical records/rules; owners read own timeline and manage consent; worker cannot create clinical records or approve its own rules.
+- Validate slots/capacity, clinical fields/dates, owner/pet relationships, reminder consent/template and idempotency. Parameterize database access.
+- Record audit for roster, appointments, clinical versions/addenda, reminder approval/send and denied attempts. Keep clinical/contact data out of logs and unnecessary messages.
+- Use synthetic owners/pets/provider test mode until production approval. Agree retention/backup, consent and offboarding before live records.
 
 ## Product-specific safety / design decisions
-- No AI diagnosis.
-- Only authorized clinic staff edit clinical records.
-- Reminder rules require vet approval.
 
-These are proposed guardrails, not signed ADRs. Full OpenAPI, database DDL, exhaustive state diagrams and vendor-specific code contracts are intentionally deferred until approved scope/provider access.
+- No AI diagnosis or automatic treatment recommendation; clinical entries are vet-authored.
+- Appointment capacity is transactional; double booking is rejected.
+- Clinical edits are versioned/addended and owner visibility is controlled.
+- Reminders require vet-approved rules, owner opt-in and staff queue approval; provider status never changes clinical state.
+
+These decisions are recorded with Status, Context, Decision and Consequences in `adr/`.
