@@ -1,4 +1,4 @@
-# Handover — PetCare-Connect
+# Handover — PetCare Connect
 
 **Handover checklist. No delivery, payment, source transfer or client acceptance has occurred.** Budget: ₹29,500 provisional, not proof of paid work.
 
